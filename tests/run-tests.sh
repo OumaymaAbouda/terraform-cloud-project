@@ -54,7 +54,7 @@ echo "[TEST 2] Checking environments..."
 for env in "${ENVIRONMENTS[@]}"; do
     ENV_DIR="$PROJECT_ROOT/environments/$env"
 
-    for file in main.tf variables.tf outputs.tf provider.tf versions.tf backend.tf terraform.tfvars; do
+    for file in main.tf variables.tf outputs.tf provider.tf versions.tf backend.tf terraform.tfvars.example; do
         if [ ! -f "$ENV_DIR/$file" ]; then
             echo "[ERROR] Missing $file in $env"
             exit 1
@@ -72,7 +72,7 @@ terraform fmt -check -recursive
 
 echo "[OK] Terraform formatting"
 
-# TEST 4 : Initialisation et validation des environnements
+# TEST 4 : Validation des environnements sans backend S3
 echo ""
 echo "[TEST 4] Validating environments..."
 
@@ -82,12 +82,28 @@ for env in "${ENVIRONMENTS[@]}"; do
     echo ""
     echo "Validating $env..."
 
-    terraform -chdir="$ENV_DIR" init \
+    # Creer un repertoire Terraform temporaire et isole
+    ENV_TF_DATA_DIR="$(mktemp -d)"
+
+    # Nettoyer le repertoire temporaire meme en cas d'erreur
+    cleanup_env() {
+        rm -rf "$ENV_TF_DATA_DIR"
+    }
+    trap cleanup_env EXIT
+
+    # Initialisation sans backend distant
+    TF_DATA_DIR="$ENV_TF_DATA_DIR" terraform -chdir="$ENV_DIR" init \
         -backend=false \
         -input=false \
         -no-color
 
-    terraform -chdir="$ENV_DIR" validate -no-color
+    # Validation Terraform
+    TF_DATA_DIR="$ENV_TF_DATA_DIR" terraform -chdir="$ENV_DIR" validate \
+        -no-color
+
+    # Nettoyage
+    cleanup_env
+    trap - EXIT
 
     echo "[OK] $env validation successful"
 done
@@ -102,12 +118,25 @@ for module in "${TEST_MODULES[@]}"; do
     echo ""
     echo "Testing module $module..."
 
-    terraform -chdir="$MODULE_DIR" init \
+    MODULE_TF_DATA_DIR="$(mktemp -d)"
+
+    cleanup_module() {
+        rm -rf "$MODULE_TF_DATA_DIR"
+    }
+    trap cleanup_module EXIT
+
+    # Initialisation sans backend
+    TF_DATA_DIR="$MODULE_TF_DATA_DIR" terraform -chdir="$MODULE_DIR" init \
         -backend=false \
         -input=false \
         -no-color
 
-    terraform -chdir="$MODULE_DIR" test -no-color
+    # Execution des tests natifs
+    TF_DATA_DIR="$MODULE_TF_DATA_DIR" terraform -chdir="$MODULE_DIR" test \
+        -no-color
+
+    cleanup_module
+    trap - EXIT
 
     echo "[OK] $module tests successful"
 done
