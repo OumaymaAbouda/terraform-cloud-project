@@ -25,58 +25,461 @@ locals {
     ManagedBy   = "Terraform"
   }
 
+
   user_data = <<-EOF
-    #!/bin/bash
-    dnf update -y
-    dnf install -y nginx
-    systemctl enable nginx
-    systemctl start nginx
+  #!/bin/bash
 
-    TOKEN=$(curl -s -X PUT \
-      "http://169.254.169.254/latest/api/token" \
-      -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+  dnf update -y
+  dnf install -y nginx
 
-    INSTANCE_ID=$(curl -s \
-      -H "X-aws-ec2-metadata-token: $TOKEN" \
-      http://169.254.169.254/latest/meta-data/instance-id)
+  systemctl enable nginx
+  systemctl start nginx
 
-    PRIVATE_IP=$(hostname -I | awk '{print $1}')
-    HOSTNAME=$(hostname)
+  TOKEN=$(curl -s -X PUT \
+    "http://169.254.169.254/latest/api/token" \
+    -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
 
-    cat > /usr/share/nginx/html/index.html <<HTML
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <title>Cloud5 - AWS Infrastructure</title>
-      <style>
-        body {
-          font-family: Arial, sans-serif;
-          text-align: center;
-          margin-top: 100px;
-          background: #f1f5f9;
+  INSTANCE_ID=$(curl -s \
+    -H "X-aws-ec2-metadata-token: $TOKEN" \
+    http://169.254.169.254/latest/meta-data/instance-id)
+
+  PRIVATE_IP=$(hostname -I | awk '{print $1}')
+  HOSTNAME=$(hostname)
+
+  cat > /usr/share/nginx/html/index.html <<HTML
+  <!DOCTYPE html>
+  <html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CLOUD5 | Infrastructure Dashboard</title>
+
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: Arial, sans-serif;
+        background: #0b1120;
+        color: #e2e8f0;
+      }
+
+      .layout {
+        display: flex;
+        min-height: 100vh;
+      }
+
+      .sidebar {
+        width: 245px;
+        background: #111827;
+        padding: 30px 20px;
+        border-right: 1px solid #263248;
+      }
+
+      .logo {
+        font-size: 25px;
+        font-weight: bold;
+        color: #60a5fa;
+        margin-bottom: 45px;
+      }
+
+      .logo span {
+        color: white;
+      }
+
+      .nav-title {
+        color: #64748b;
+        font-size: 11px;
+        margin: 25px 0 12px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+      }
+
+      .nav-item {
+        padding: 13px;
+        margin-bottom: 8px;
+        border-radius: 8px;
+        color: #94a3b8;
+        font-size: 14px;
+      }
+
+      .nav-item.active {
+        background: #1e3a5f;
+        color: #60a5fa;
+      }
+
+      .main {
+        flex: 1;
+        padding: 35px;
+        min-width: 0;
+      }
+
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 15px;
+        margin-bottom: 35px;
+        flex-wrap: wrap;
+      }
+
+      h1 {
+        font-size: 27px;
+        margin-bottom: 8px;
+      }
+
+      .subtitle {
+        color: #94a3b8;
+        font-size: 13px;
+      }
+
+      .status {
+        background: #12372d;
+        color: #4ade80;
+        padding: 10px 15px;
+        border-radius: 20px;
+        font-size: 12px;
+      }
+
+      .section-title {
+        font-size: 17px;
+        margin: 30px 0 18px;
+      }
+
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 18px;
+      }
+
+      .card {
+        background: #151f32;
+        border: 1px solid #263248;
+        border-radius: 13px;
+        padding: 23px;
+      }
+
+      .card-label {
+        color: #94a3b8;
+        font-size: 13px;
+        margin-bottom: 16px;
+      }
+
+      .card-value {
+        font-size: 32px;
+        font-weight: bold;
+        margin-bottom: 10px;
+      }
+
+      .card-detail {
+        color: #64748b;
+        font-size: 12px;
+      }
+
+      .blue { color: #60a5fa; }
+      .purple { color: #c084fc; }
+      .green { color: #4ade80; }
+      .orange { color: #fb923c; }
+
+      .content-grid {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr;
+        gap: 18px;
+      }
+
+      .environment {
+        margin: 22px 0;
+      }
+
+      .environment-header {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 10px;
+        font-size: 13px;
+      }
+
+      .bar {
+        height: 9px;
+        background: #263248;
+        border-radius: 10px;
+        overflow: hidden;
+      }
+
+      .bar-fill {
+        height: 100%;
+        border-radius: 10px;
+      }
+
+      .dev { width: 100%; background: #60a5fa; }
+      .test { width: 100%; background: #c084fc; }
+      .prod { width: 100%; background: #4ade80; }
+
+      .resource-list {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+        margin-top: 18px;
+      }
+
+      .resource {
+        background: #1e293b;
+        border-radius: 9px;
+        padding: 17px;
+        font-size: 13px;
+      }
+
+      .resource strong {
+        display: block;
+        margin-bottom: 7px;
+        color: #60a5fa;
+      }
+
+      .info-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 15px 0;
+        border-bottom: 1px solid #263248;
+        font-size: 13px;
+      }
+
+      .info-row span:first-child {
+        color: #94a3b8;
+      }
+
+      .info-row span:last-child {
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+
+      .footer {
+        margin-top: 30px;
+        color: #64748b;
+        font-size: 12px;
+        text-align: center;
+      }
+
+      @media (max-width: 1050px) {
+        .cards {
+          grid-template-columns: repeat(2, 1fr);
         }
-        .container {
-          background: white;
-          padding: 35px;
-          margin: auto;
-          width: 60%;
-          border-radius: 12px;
-          box-shadow: 0 3px 12px #ccc;
+
+        .content-grid {
+          grid-template-columns: 1fr;
         }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <h1>Cloud5 - Terraform Project</h1>
-        <h2>Application deployed successfully!</h2>
-        <p><b>Instance ID:</b> $INSTANCE_ID</p>
-        <p><b>Hostname:</b> $HOSTNAME</p>
-        <p><b>Private IP:</b> $PRIVATE_IP</p>
-      </div>
-    </body>
-    </html>
-    HTML
-  EOF
+      }
+
+      @media (max-width: 650px) {
+        .sidebar {
+          display: none;
+        }
+
+        .main {
+          padding: 20px;
+        }
+
+        .cards {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="layout">
+
+      <aside class="sidebar">
+        <div class="logo">CLOUD<span>5</span></div>
+
+        <div class="nav-title">Main Menu</div>
+        <div class="nav-item active">▦ Overview</div>
+        <div class="nav-item">☁ Infrastructure</div>
+        <div class="nav-item">⌘ Terraform</div>
+        <div class="nav-item">⚙ CI/CD Pipeline</div>
+
+        <div class="nav-title">Environments</div>
+        <div class="nav-item">● Development</div>
+        <div class="nav-item">● Testing</div>
+        <div class="nav-item">● Production</div>
+
+        <div class="nav-title">Monitoring</div>
+        <div class="nav-item">◈ Statistics</div>
+        <div class="nav-item">◷ Instance Details</div>
+      </aside>
+
+      <main class="main">
+
+        <header class="topbar">
+          <div>
+            <h1>Infrastructure Dashboard</h1>
+            <p class="subtitle">
+              CLOUD5 | Terraform & AWS Cloud Platform
+            </p>
+          </div>
+
+          <div class="status">
+            ● NGINX RUNNING
+          </div>
+        </header>
+
+        <h2 class="section-title">Project Overview</h2>
+
+        <section class="cards">
+
+          <div class="card">
+            <div class="card-label">Terraform Modules</div>
+            <div class="card-value blue">07</div>
+            <div class="card-detail">Infrastructure modules</div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">Environments</div>
+            <div class="card-value purple">03</div>
+            <div class="card-detail">DEV / TEST / PROD</div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">Native Tests</div>
+            <div class="card-value green">04</div>
+            <div class="card-detail">Previously passed locally</div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">CI/CD Pipeline</div>
+            <div class="card-value orange">CI</div>
+            <div class="card-detail">GitHub Actions integration pending</div>
+          </div>
+
+        </section>
+
+        <h2 class="section-title">Infrastructure Analytics</h2>
+
+        <section class="content-grid">
+
+          <div class="card">
+            <h3>Environment Configuration</h3>
+
+            <div class="environment">
+              <div class="environment-header">
+                <span>Development</span>
+                <span class="blue">Configured</span>
+              </div>
+              <div class="bar">
+                <div class="bar-fill dev"></div>
+              </div>
+            </div>
+
+            <div class="environment">
+              <div class="environment-header">
+                <span>Testing</span>
+                <span class="purple">Configured</span>
+              </div>
+              <div class="bar">
+                <div class="bar-fill test"></div>
+              </div>
+            </div>
+
+            <div class="environment">
+              <div class="environment-header">
+                <span>Production</span>
+                <span class="green">Configured</span>
+              </div>
+              <div class="bar">
+                <div class="bar-fill prod"></div>
+              </div>
+            </div>
+
+            <p class="card-detail">
+              Configuration status only. These bars do not represent
+              live deployment or resource health.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>AWS Architecture</h3>
+
+            <div class="resource-list">
+              <div class="resource">
+                <strong>VPC</strong>
+                Network
+              </div>
+
+              <div class="resource">
+                <strong>EC2</strong>
+                Compute
+              </div>
+
+              <div class="resource">
+                <strong>ALB</strong>
+                Load Balancer
+              </div>
+
+              <div class="resource">
+                <strong>RDS</strong>
+                Database
+              </div>
+
+              <div class="resource">
+                <strong>S3</strong>
+                Storage
+              </div>
+
+              <div class="resource">
+                <strong>IAM</strong>
+                Permissions
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+        <h2 class="section-title">EC2 Instance Information</h2>
+
+        <section class="card">
+
+          <div class="info-row">
+            <span>Instance ID</span>
+            <span>$INSTANCE_ID</span>
+          </div>
+
+          <div class="info-row">
+            <span>Hostname</span>
+            <span>$HOSTNAME</span>
+          </div>
+
+          <div class="info-row">
+            <span>Private IP</span>
+            <span>$PRIVATE_IP</span>
+          </div>
+
+          <div class="info-row">
+            <span>Web Server</span>
+            <span class="green">NGINX</span>
+          </div>
+
+          <div class="info-row">
+            <span>Infrastructure as Code</span>
+            <span class="blue">Terraform</span>
+          </div>
+
+        </section>
+
+        <div class="footer">
+          CLOUD5 | Cloud Infrastructure Automation
+          <br><br>
+          Terraform · AWS · GitHub Actions · NGINX
+        </div>
+
+      </main>
+    </div>
+  </body>
+  </html>
+  HTML
+EOF
+
 }
 
 # Launch Template

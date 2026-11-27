@@ -1,0 +1,99 @@
+
+name: Terraform CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: "1.14.8"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_DEFAULT_REGION: "us-east-1"
+
+jobs:
+
+  # 1. Terraform formatting
+  fmt:
+    name: Terraform Format
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive
+
+  # 2. Validate all modules and environments
+  validate:
+    name: Validate ${{ matrix.directory }}
+    runs-on: ubuntu-latest
+    needs: fmt
+
+    strategy:
+      fail-fast: false
+      matrix:
+        directory:
+          - modules/network
+          - modules/security
+          - modules/load-balancer
+          - modules/compute
+          - modules/database
+          - modules/storage
+          - modules/iam
+          - environments/dev
+          - environments/test
+          - environments/prod
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        run: terraform init -backend=false -input=false
+        working-directory: ${{ matrix.directory }}
+
+      - name: Terraform Validate
+        run: terraform validate -no-color
+        working-directory: ${{ matrix.directory }}
+
+  # 3. Automated tests
+  test:
+    name: CLOUD Automated Tests
+    runs-on: ubuntu-latest
+    needs:
+      - fmt
+      - validate
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Run automated tests
+        run: bash tests/run-tests.sh
