@@ -22,16 +22,12 @@ on:
           - apply
 
       target_environment:
-        description: "Only DEV can be deployed"
+        description: "Environment for Apply"
         required: true
         type: choice
         default: dev
         options:
           - dev
-
-# ==========================================
-# GLOBAL CONFIGURATION
-# ==========================================
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -39,7 +35,6 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
 
 env:
   TF_VERSION: "1.14.8"
@@ -49,43 +44,17 @@ env:
   AWS_DEFAULT_REGION: "us-east-1"
   AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '216518267075' }}
   TFVARS_FILE: terraform.tfvars.example
+  CHECKOV_BLOCKING: ${{ vars.CHECKOV_BLOCKING || 'false' }}
 
 jobs:
 
-  # ==========================================
-  # 1. PREPARE
-  # ==========================================
-
-  prepare:
-    name: Prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Check project structure
-        run: |
-          test -d modules
-          test -d environments
-          test -f tests/run-tests.sh
-
-          test -f environments/dev/terraform.tfvars.example
-          test -f environments/test/terraform.tfvars.example
-          test -f environments/prod/terraform.tfvars.example
-
-          echo "CLOUD5 project structure verified."
-
-  # ==========================================
-  # 2. TERRAFORM FORMAT
-  # ==========================================
+  # --------------------------------------------------
+  # 1. TERRAFORM FORMAT
+  # --------------------------------------------------
 
   fmt:
     name: Terraform Format
     runs-on: ubuntu-latest
-    needs: prepare
-    timeout-minutes: 5
 
     steps:
       - name: Checkout repository
@@ -99,19 +68,22 @@ jobs:
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive
 
-  # ==========================================
-  # 3. TFLINT
-  # ==========================================
+  # --------------------------------------------------
+  # 2. TFLINT
+  # --------------------------------------------------
 
   lint:
-    name: TFLint
+    name: Terraform Lint
     runs-on: ubuntu-latest
-    needs: prepare
-    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
 
       - name: Setup TFLint
         uses: terraform-linters/setup-tflint@v4
@@ -120,21 +92,17 @@ jobs:
 
       - name: Initialize TFLint
         run: tflint --init
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Run TFLint
         run: tflint --recursive --format compact
 
-  # ==========================================
-  # 4. SECURITY SCAN - CHECKOV
-  # ==========================================
+  # --------------------------------------------------
+  # 3. CHECKOV SECURITY SCAN
+  # --------------------------------------------------
 
   security:
     name: Terraform Security Scan
     runs-on: ubuntu-latest
-    needs: prepare
-    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -148,49 +116,27 @@ jobs:
       - name: Install Checkov
         run: pip install checkov
 
-      - name: Scan Terraform configuration
+      - name: Run Checkov
+        shell: bash
         run: |
-          FLAGS=""
-
-          if [ "${{ vars.CHECKOV_BLOCKING }}" != "true" ]; then
-            FLAGS="--soft-fail"
-            echo "Checkov is running in non-blocking mode."
+          if [ "$CHECKOV_BLOCKING" = "true" ]; then
+            checkov -d . --framework terraform
+          else
+            checkov -d . --framework terraform --soft-fail
           fi
 
-          checkov -d . \
-            --framework terraform \
-            $FLAGS \
-            --output cli \
-            --output sarif \
-            --output-file-path console,checkov-results.sarif
-
-      - name: Upload Checkov report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: checkov-report
-          path: checkov-results.sarif
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # ==========================================
-  # 5. TERRAFORM VALIDATION
-  # ==========================================
+  # --------------------------------------------------
+  # 4. TERRAFORM VALIDATION
+  # --------------------------------------------------
 
   validate:
-    name: Validate ${{ matrix.directory }}
+    name: Validate - ${{ matrix.target }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    needs:
-      - fmt
-      - lint
-      - security
 
     strategy:
       fail-fast: false
       matrix:
-        directory:
+        target:
           - modules/network
           - modules/security
           - modules/load-balancer
@@ -211,58 +157,57 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
-      - name: Cache Terraform providers
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
-          key: tf-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: |
-            tf-plugins-${{ runner.os }}-
-
-      - name: Prepare plugin cache directory
+      - name: Create Terraform plugin cache
         run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
       - name: Terraform Init
-        working-directory: ${{ matrix.directory }}
+        working-directory: ${{ matrix.target }}
         run: terraform init -backend=false -input=false
 
       - name: Terraform Validate
-        working-directory: ${{ matrix.directory }}
-        run: terraform validate -no-color
+        working-directory: ${{ matrix.target }}
+        run: terraform validate
 
-  # ==========================================
-  # 6. AUTOMATED TESTS
-  # ==========================================
+  # --------------------------------------------------
+  # 5. PROJECT TESTS
+  # --------------------------------------------------
 
   tests:
-    name: CLOUD5 Automated Tests
+    name: Project Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: validate
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Run automated tests
+      - name: Run project tests
         run: bash tests/run-tests.sh
 
-  # ==========================================
-  # 7. TERRAFORM PLAN - DEV
-  # ==========================================
+  # --------------------------------------------------
+  # 6. AUTOMATIC TERRAFORM PLAN - DEV
+  # --------------------------------------------------
 
   plan-dev:
     name: Terraform Plan (DEV)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: tests
 
-    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    needs:
+      - fmt
+      - lint
+      - security
+      - validate
+      - tests
+
+    if: >-
+      ${{
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch'
+      }}
+
+    defaults:
+      run:
+        working-directory: environments/dev
 
     steps:
       - name: Checkout repository
@@ -272,6 +217,9 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Create Terraform plugin cache
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -279,133 +227,116 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
-          aws-region: us-east-1
+          aws-region: ${{ env.AWS_DEFAULT_REGION }}
 
       - name: Verify AWS account
         run: |
-          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
-          echo "Connected AWS account: $ACCOUNT_ID"
+          ACTUAL_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 
-          if [ "$ACCOUNT_ID" != "$AWS_ACCOUNT_ID" ]; then
-            echo "ERROR: Unexpected AWS account."
+          echo "Expected account: $AWS_ACCOUNT_ID"
+          echo "Actual account: $ACTUAL_ACCOUNT"
+
+          if [ "$ACTUAL_ACCOUNT" != "$AWS_ACCOUNT_ID" ]; then
+            echo "ERROR: Incorrect AWS account."
             exit 1
           fi
 
-      - name: Prepare plugin cache directory
-        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
-
-      - name: Cache Terraform providers
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
-          key: tf-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: |
-            tf-plugins-${{ runner.os }}-
-
       - name: Terraform Init
-        working-directory: environments/dev
-        run: terraform init -input=false -no-color
+        run: terraform init -input=false
 
-      - name: Terraform Plan
-        working-directory: environments/dev
+      - name: Terraform Plan - DEV
         run: |
           terraform plan \
             -input=false \
-            -no-color \
             -var-file="$TFVARS_FILE" \
             -lock-timeout=30s \
             -out=tfplan
 
-          terraform show -no-color tfplan > plan.txt
+      - name: Export Terraform Plan
+        run: terraform show -no-color tfplan > plan.txt
 
-      - name: Plan summary
-        if: always()
-        working-directory: environments/dev
-        run: |
-          if [ -f plan.txt ]; then
-            {
-              echo "### Terraform Plan - DEV"
-              echo '```'
-              head -c 60000 plan.txt
-              echo
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Upload saved DEV plan
+      - name: Upload DEV Plan Artifact
         uses: actions/upload-artifact@v4
         with:
           name: tfplan-dev
-          path: environments/dev/tfplan
+          path: |
+            environments/dev/tfplan
+            environments/dev/plan.txt
           retention-days: 1
 
-  # ==========================================
-  # 8. TEST - INTENTIONALLY SKIPPED
-  # ==========================================
+  # --------------------------------------------------
+  # 7. TEST - DISABLED
+  # --------------------------------------------------
 
   plan-test:
     name: Terraform Plan (TEST) - Ignored
     runs-on: ubuntu-latest
-    needs: tests
     if: ${{ false }}
 
     steps:
-      - name: TEST deployment disabled
-        run: echo "TEST is intentionally ignored."
+      - name: TEST environment disabled
+        run: echo "TEST Terraform Plan is intentionally disabled."
 
-  # ==========================================
-  # 9. PROD - INTENTIONALLY SKIPPED
-  # ==========================================
+  # --------------------------------------------------
+  # 8. PROD - DISABLED
+  # --------------------------------------------------
 
   plan-prod:
     name: Terraform Plan (PROD) - Ignored
     runs-on: ubuntu-latest
-    needs: tests
     if: ${{ false }}
 
     steps:
-      - name: PROD deployment disabled
-        run: echo "PROD is intentionally ignored."
+      - name: PROD environment disabled
+        run: echo "PROD Terraform Plan is intentionally disabled."
 
-  # ==========================================
-  # 10. TERRAFORM APPLY - DEV ONLY
-  # ==========================================
+  # --------------------------------------------------
+  # 9. MANUAL TERRAFORM APPLY - DEV ONLY
+  # --------------------------------------------------
 
   apply:
     name: Terraform Apply (DEV)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
 
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      inputs.operation == 'apply' &&
-      inputs.target_environment == 'dev' &&
-      vars.ENABLE_APPLY == 'true'
+    runs-on: ubuntu-latest
 
     needs:
       - plan-dev
 
-    environment:
-      name: dev
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' &&
+        inputs.operation == 'apply' &&
+        inputs.target_environment == 'dev' &&
+        vars.ENABLE_APPLY == 'true'
+      }}
+
+    environment: dev
 
     concurrency:
       group: terraform-apply-dev
       cancel-in-progress: false
 
+    defaults:
+      run:
+        working-directory: environments/dev
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Download DEV Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-dev
+          path: environments/dev
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
-      - name: Download saved DEV plan
-        uses: actions/download-artifact@v4
-        with:
-          name: tfplan-dev
-          path: environments/dev
+      - name: Create Terraform plugin cache
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -413,52 +344,34 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
-          aws-region: us-east-1
+          aws-region: ${{ env.AWS_DEFAULT_REGION }}
 
       - name: Verify AWS account
         run: |
-          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          ACTUAL_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 
-          if [ "$ACCOUNT_ID" != "$AWS_ACCOUNT_ID" ]; then
-            echo "ERROR: Unexpected AWS account."
+          if [ "$ACTUAL_ACCOUNT" != "$AWS_ACCOUNT_ID" ]; then
+            echo "ERROR: Incorrect AWS account."
             exit 1
           fi
 
-      - name: Prepare plugin cache directory
-        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
-
-      - name: Cache Terraform providers
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
-          key: tf-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
-          restore-keys: |
-            tf-plugins-${{ runner.os }}-
-
       - name: Terraform Init
-        working-directory: environments/dev
-        run: terraform init -input=false -no-color
+        run: terraform init -input=false
 
-      - name: Terraform Apply (saved plan)
-        working-directory: environments/dev
-        run: |
-          terraform apply \
-            -input=false \
-            -no-color \
-            -lock-timeout=30s \
-            tfplan
+      - name: Terraform Apply - DEV
+        run: terraform apply -input=false -auto-approve tfplan
 
-  # ==========================================
-  # 11. FINAL CI GATE
-  # ==========================================
+  # --------------------------------------------------
+  # 10. FINAL CI STATUS
+  # --------------------------------------------------
 
   ci-passed:
-    name: CI Passed
+    name: CLOUD5 CI Final Status
     runs-on: ubuntu-latest
+
     if: always()
 
     needs:
-      - prepare
       - fmt
       - lint
       - security
@@ -470,16 +383,23 @@ jobs:
       - apply
 
     steps:
-      - name: Verify all required jobs
+      - name: Check workflow results
         run: |
-          echo '${{ toJSON(needs) }}' | jq -r \
-            'to_entries[] | "\(.key): \(.value.result)"'
+          echo "CLOUD5 workflow results:"
+          echo "Format: ${{ needs.fmt.result }}"
+          echo "Lint: ${{ needs.lint.result }}"
+          echo "Security: ${{ needs.security.result }}"
+          echo "Validation: ${{ needs.validate.result }}"
+          echo "Tests: ${{ needs.tests.result }}"
+          echo "DEV Plan: ${{ needs.plan-dev.result }}"
+          echo "TEST Plan: ${{ needs.plan-test.result }}"
+          echo "PROD Plan: ${{ needs.plan-prod.result }}"
+          echo "DEV Apply: ${{ needs.apply.result }}"
 
-          if echo '${{ toJSON(needs) }}' | jq -e \
-            '[.[] | .result] | any(. == "failure" or . == "cancelled")' \
-            > /dev/null; then
-            echo "ERROR: A required job failed or was cancelled."
+          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]] ||
+             [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
+            echo "CLOUD5 CI FAILED."
             exit 1
           fi
 
-          echo "CLOUD5 CI pipeline passed."
+          echo "CLOUD5 CI PASSED."
