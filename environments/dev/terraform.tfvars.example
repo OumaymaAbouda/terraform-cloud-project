@@ -32,7 +32,6 @@ db_username       = "cloud5admin"
 db_instance_class = "db.t3.micro"
 allocated_storage = 20
 
-bucket_name   = "cloud5-dev-app-216518267075-2026"
-force_destroy = false
+bucket_name = "cloud5-dev-app-216518267075-2026"
 
 ssh_allowed_cidr = null

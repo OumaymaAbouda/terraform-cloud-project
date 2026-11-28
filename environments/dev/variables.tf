@@ -117,11 +117,7 @@ variable "bucket_name" {
   type        = string
 }
 
-variable "force_destroy" {
-  description = "Autoriser la suppression du bucket non vide"
-  type        = bool
-  default     = false
-}
+
 
 variable "ssh_allowed_cidr" {
   description = "CIDR autorise pour SSH, null pour desactiver SSH"
