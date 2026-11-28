@@ -1,3 +1,4 @@
+
 output "project_name" {
   description = "Nom du projet"
   value       = var.project_name
@@ -49,13 +50,13 @@ output "db_endpoint" {
 }
 
 output "s3_bucket_name" {
-  description = "Nom du bucket applicatif"
-  value       = module.storage.bucket_id
+  description = "Nom du bucket existant non gere par Terraform"
+  value       = var.bucket_name
 }
 
 output "iam_instance_profile" {
-  description = "Instance Profile des instances EC2"
-  value       = module.iam.ec2_instance_profile_name
+  description = "Profil IAM non configure dans DEV"
+  value       = "Not configured - AWS Academy restrictions"
 }
 
 output "nat_gateway_id" {

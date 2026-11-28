@@ -1,3 +1,4 @@
+
 variable "project_name" {
   description = "Nom du projet"
   type        = string
@@ -32,6 +33,8 @@ variable "target_group_arn" {
 variable "instance_profile_name" {
   description = "Nom du profil IAM associe aux instances EC2"
   type        = string
+  default     = null
+  nullable    = true
 }
 
 variable "min_size" {

@@ -1,3 +1,4 @@
+
 # ==========================================
 # MODULE 1 : NETWORK
 # ==========================================
@@ -14,7 +15,6 @@ module "network" {
   enable_nat_gateway  = var.enable_nat_gateway
 }
 
-
 # ==========================================
 # MODULE 2 : SECURITY
 # ==========================================
@@ -28,7 +28,6 @@ module "security" {
 
   ssh_allowed_cidr = var.ssh_allowed_cidr
 }
-
 
 # ==========================================
 # MODULE 3 : LOAD BALANCER
@@ -46,7 +45,6 @@ module "load_balancer" {
 
   health_check_path = "/"
 }
-
 
 # ==========================================
 # MODULE 4 : DATABASE
@@ -67,39 +65,8 @@ module "database" {
   allocated_storage = var.allocated_storage
 }
 
-
 # ==========================================
-# MODULE 5 : STORAGE
-# ==========================================
-
-module "storage" {
-  source = "../../modules/storage"
-
-  project_name = var.project_name
-  environment  = var.environment
-
-  bucket_name   = var.bucket_name
-  force_destroy = var.force_destroy
-}
-
-
-# ==========================================
-# MODULE 6 : IAM
-# ==========================================
-
-module "iam" {
-  source = "../../modules/iam"
-
-  project_name = var.project_name
-  environment  = var.environment
-
-  bucket_arn    = module.storage.bucket_arn
-  db_secret_arn = module.database.db_secret_arn
-}
-
-
-# ==========================================
-# MODULE 7 : COMPUTE
+# MODULE 5 : COMPUTE
 # ==========================================
 
 module "compute" {
@@ -114,7 +81,8 @@ module "compute" {
   app_subnet_ids        = module.network.app_subnet_ids
   target_group_arn      = module.load_balancer.target_group_arn
 
-  instance_profile_name = module.iam.ec2_instance_profile_name
+  # Aucun profil IAM dans DEV (restriction AWS Academy)
+  instance_profile_name = null
 
   min_size         = var.min_size
   max_size         = var.max_size

@@ -1,10 +1,11 @@
+
 output "launch_template_id" {
   description = "ID du Launch Template"
   value       = aws_launch_template.app.id
 }
 
 output "autoscaling_group_name" {
-  description = "Nom de l'Auto Scaling Group"
+  description = "Nom du groupe Auto Scaling"
   value       = aws_autoscaling_group.app.name
 }
 
