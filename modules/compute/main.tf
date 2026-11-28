@@ -495,7 +495,7 @@ resource "aws_launch_template" "app" {
   user_data = base64encode(local.user_data)
 
   # Association du role IAM aux instances EC2
-   # Association facultative d'un profil IAM
+  # Association facultative d'un profil IAM
   dynamic "iam_instance_profile" {
     for_each = var.instance_profile_name == null ? [] : [var.instance_profile_name]
 

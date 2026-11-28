@@ -96,6 +96,9 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
+      - name: Prepare plugin cache directory
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive
 
@@ -211,6 +214,9 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
+      - name: Prepare plugin cache directory
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
       - name: Cache Terraform providers
         uses: actions/cache@v4
         with:
@@ -218,9 +224,6 @@ jobs:
           key: tf-plugins-${{ runner.os }}-${{ hashFiles('**/.terraform.lock.hcl') }}
           restore-keys: |
             tf-plugins-${{ runner.os }}-
-
-      - name: Prepare plugin cache directory
-        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
       - name: Terraform Init
         working-directory: ${{ matrix.directory }}
@@ -254,6 +257,7 @@ jobs:
 
   # ==========================================
   # 7. TERRAFORM PLAN - DEV
+  # AUTOMATIC ON PUSH + MANUAL DISPATCH
   # ==========================================
 
   plan-dev:
@@ -262,7 +266,7 @@ jobs:
     timeout-minutes: 20
     needs: tests
 
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
 
     steps:
       - name: Checkout repository
@@ -369,6 +373,7 @@ jobs:
 
   # ==========================================
   # 10. TERRAFORM APPLY - DEV ONLY
+  # MANUAL APPLY USING SAVED PLAN
   # ==========================================
 
   apply:
