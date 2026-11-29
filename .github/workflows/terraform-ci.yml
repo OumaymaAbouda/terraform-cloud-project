@@ -257,6 +257,7 @@ jobs:
         working-directory: ${{ matrix.directory }}
         run: terraform validate -no-color
 
+
   # ==========================================
   # 6. AUTOMATED TESTS
   # ==========================================
@@ -276,8 +277,39 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
+      # Create the plugin cache directory
+      - name: Prepare plugin cache directory
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
+      # Generate temporary certificates for automated tests
+      - name: Generate temporary TLS certificates
+        run: |
+          set -e
+
+          mkdir -p modules/load-balancer/certs
+
+          openssl req -x509 -nodes -days 1 \
+            -newkey rsa:2048 \
+            -keyout modules/load-balancer/certs/cloud5-selfsigned.key \
+            -out modules/load-balancer/certs/cloud5-selfsigned.crt \
+            -subj "/CN=cloud5.local"
+
+          for environment in dev test prod; do
+            mkdir -p "environments/$environment/certs"
+
+            cp modules/load-balancer/certs/cloud5-selfsigned.key \
+              "environments/$environment/certs/cloud5-selfsigned.key"
+
+            cp modules/load-balancer/certs/cloud5-selfsigned.crt \
+              "environments/$environment/certs/cloud5-selfsigned.crt"
+          done
+
+          echo "Temporary TLS certificates generated for tests."
+
+      # Execute automated tests
       - name: Run automated tests
         run: bash tests/run-tests.sh
+
 
   # ==========================================
   # 7. TERRAFORM PLAN - DEV
