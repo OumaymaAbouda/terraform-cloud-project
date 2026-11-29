@@ -42,3 +42,6 @@ Thumbs.db
 *~
 *.swp
 *.swo
+# Certificats et cles privees de test
+/modules/load-balancer/certs/*.key
+/modules/load-balancer/certs/*.crt

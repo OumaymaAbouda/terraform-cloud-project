@@ -22,3 +22,7 @@ output "alb_zone_id" {
   description = "Zone ID du Load Balancer"
   value       = aws_lb.main.zone_id
 }
+output "certificate_arn" {
+  description = "ARN du certificat HTTPS importe dans ACM"
+  value       = aws_acm_certificate.self_signed.arn
+}

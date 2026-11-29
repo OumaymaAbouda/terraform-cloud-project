@@ -67,19 +67,19 @@ variable "instance_type" {
 variable "min_size" {
   description = "Nombre minimum d'instances"
   type        = number
-  default     = 1
+  default     = 2
 }
 
 variable "max_size" {
   description = "Nombre maximum d'instances"
   type        = number
-  default     = 2
+  default     = 3
 }
 
 variable "desired_capacity" {
   description = "Nombre souhaite d'instances"
   type        = number
-  default     = 1
+  default     = 2
 }
 
 variable "root_volume_size" {
