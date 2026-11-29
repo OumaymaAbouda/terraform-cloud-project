@@ -214,6 +214,30 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
+      # Temporary certificates for validation only.
+      # No GitHub secrets are required for this job.
+      - name: Generate temporary TLS certificates
+        run: |
+          mkdir -p modules/load-balancer/certs
+
+          openssl req -x509 -nodes -days 1 \
+            -newkey rsa:2048 \
+            -keyout modules/load-balancer/certs/cloud5-selfsigned.key \
+            -out modules/load-balancer/certs/cloud5-selfsigned.crt \
+            -subj "/CN=cloud5.local"
+
+          for environment in dev test prod; do
+            mkdir -p "environments/$environment/certs"
+
+            cp modules/load-balancer/certs/cloud5-selfsigned.key \
+              "environments/$environment/certs/cloud5-selfsigned.key"
+
+            cp modules/load-balancer/certs/cloud5-selfsigned.crt \
+              "environments/$environment/certs/cloud5-selfsigned.crt"
+          done
+
+          echo "Temporary TLS certificates generated."
+
       - name: Prepare plugin cache directory
         run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
@@ -276,6 +300,39 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
+
+      # Use the real certificate and key stored in GitHub Secrets.
+      - name: Prepare real TLS certificates
+        env:
+          TLS_PRIVATE_KEY: ${{ secrets.TLS_PRIVATE_KEY }}
+          TLS_CERTIFICATE: ${{ secrets.TLS_CERTIFICATE }}
+        run: |
+          set -e
+
+          if [ -z "$TLS_PRIVATE_KEY" ] || [ -z "$TLS_CERTIFICATE" ]; then
+            echo "::error::TLS_PRIVATE_KEY and TLS_CERTIFICATE secrets are required."
+            exit 1
+          fi
+
+          mkdir -p modules/load-balancer/certs
+          mkdir -p environments/dev/certs
+
+          printf '%s\n' "$TLS_PRIVATE_KEY" \
+            > modules/load-balancer/certs/cloud5-selfsigned.key
+
+          printf '%s\n' "$TLS_CERTIFICATE" \
+            > modules/load-balancer/certs/cloud5-selfsigned.crt
+
+          cp modules/load-balancer/certs/cloud5-selfsigned.key \
+            environments/dev/certs/cloud5-selfsigned.key
+
+          cp modules/load-balancer/certs/cloud5-selfsigned.crt \
+            environments/dev/certs/cloud5-selfsigned.crt
+
+          chmod 600 modules/load-balancer/certs/cloud5-selfsigned.key
+          chmod 600 environments/dev/certs/cloud5-selfsigned.key
+
+          echo "Real TLS certificate files prepared."
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -411,6 +468,39 @@ jobs:
         with:
           name: tfplan-dev
           path: environments/dev
+
+      # The same real certificate and key must be available during apply.
+      - name: Prepare real TLS certificates
+        env:
+          TLS_PRIVATE_KEY: ${{ secrets.TLS_PRIVATE_KEY }}
+          TLS_CERTIFICATE: ${{ secrets.TLS_CERTIFICATE }}
+        run: |
+          set -e
+
+          if [ -z "$TLS_PRIVATE_KEY" ] || [ -z "$TLS_CERTIFICATE" ]; then
+            echo "::error::TLS_PRIVATE_KEY and TLS_CERTIFICATE secrets are required."
+            exit 1
+          fi
+
+          mkdir -p modules/load-balancer/certs
+          mkdir -p environments/dev/certs
+
+          printf '%s\n' "$TLS_PRIVATE_KEY" \
+            > modules/load-balancer/certs/cloud5-selfsigned.key
+
+          printf '%s\n' "$TLS_CERTIFICATE" \
+            > modules/load-balancer/certs/cloud5-selfsigned.crt
+
+          cp modules/load-balancer/certs/cloud5-selfsigned.key \
+            environments/dev/certs/cloud5-selfsigned.key
+
+          cp modules/load-balancer/certs/cloud5-selfsigned.crt \
+            environments/dev/certs/cloud5-selfsigned.crt
+
+          chmod 600 modules/load-balancer/certs/cloud5-selfsigned.key
+          chmod 600 environments/dev/certs/cloud5-selfsigned.key
+
+          echo "Real TLS certificate files prepared."
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
