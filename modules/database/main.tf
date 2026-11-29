@@ -1,3 +1,4 @@
+
 locals {
   common_tags = {
     Project     = var.project_name
@@ -6,31 +7,23 @@ locals {
   }
 }
 
-# Mot de passe aleatoire
-resource "random_password" "db_password" {
-  length           = 20
-  special          = true
-  override_special = "!#$%&*()-_=+?"
-}
-
-# AWS Secrets Manager
+# AWS Secrets Manager : secret existant
 resource "aws_secretsmanager_secret" "db_credentials" {
-  name = "${var.project_name}-${var.environment}-db-credentials"
-
+  name        = "${var.project_name}-${var.environment}-db-credentials"
   description = "Identifiants de la base de donnees Cloud5"
+
+  recovery_window_in_days = 30
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   tags = local.common_tags
 }
 
-resource "aws_secretsmanager_secret_version" "db_credentials" {
+# Lire la version actuelle du secret sans en creer une nouvelle
+data "aws_secretsmanager_secret_version" "db_credentials" {
   secret_id = aws_secretsmanager_secret.db_credentials.id
-
-  secret_string = jsonencode({
-    username = var.db_username
-    password = random_password.db_password.result
-    engine   = "postgres"
-    database = var.db_name
-  })
 }
 
 # Groupe de sous-reseaux RDS
@@ -57,7 +50,9 @@ resource "aws_db_instance" "main" {
 
   db_name  = var.db_name
   username = var.db_username
-  password = random_password.db_password.result
+  password = jsondecode(
+    data.aws_secretsmanager_secret_version.db_credentials.secret_string
+  )["password"]
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [var.database_security_group_id]
@@ -74,8 +69,4 @@ resource "aws_db_instance" "main" {
   tags = merge(local.common_tags, {
     Name = "${var.project_name}-${var.environment}-postgres"
   })
-
-  depends_on = [
-    aws_secretsmanager_secret_version.db_credentials
-  ]
 }
